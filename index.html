@@ -1,0 +1,220 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<title>Pump Log</title>
+<meta name="claude:search" content="A phone-friendly breast pumping tracker. Time sessions, record volumes and letdowns, and see daily totals, a 7-day rolling average chart, time-of-day patterns and predicted letdown times.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{--bg:#f3f1f8;--card:#fff;--ink:#2b2340;--mute:#6d6584;--main:#5b3fa8;--on:#fff;--drop:#e9a825;--line:#ddd8ea;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171322;--card:#221c31;--ink:#efeaf9;--mute:#aaa2c0;--main:#b7a1f5;--on:#1d1630;--drop:#f2bd4e;--line:#3a3250;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#171322;--card:#221c31;--ink:#efeaf9;--mute:#aaa2c0;--main:#b7a1f5;--on:#1d1630;--drop:#f2bd4e;--line:#3a3250;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:14px}
+nav{display:flex;gap:6px}nav button{flex:1}
+button,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px}
+input{width:100%}label{display:block;margin:8px 0;color:var(--mute)}
+button.p,nav button[aria-current=true]{background:var(--main);color:var(--on);border-color:var(--main)}
+button.d{background:var(--drop);color:#2b2340;border-color:var(--drop)}
+.wide{width:100%;margin-top:8px;min-height:56px}
+section{background:var(--card);border-radius:14px;padding:14px;margin-top:12px}
+h2{font-size:1rem;margin:0 0 8px}
+.big{font-size:3rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
+small,.m{color:var(--mute)}svg{width:100%;height:auto}
+</style>
+<main>
+<nav></nav>
+<div id="status" class="m" role="status">Loading your log…</div>
+<div id="view"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s),MIN=60000,DAY=864e5;
+let months={},tab="Log",editing=null,dl=true,ready=false,chain=Promise.resolve(),armed=null,live=null;
+try{live=JSON.parse(localStorage.getItem("live"))}catch(e){}
+const keepLive=()=>{try{localStorage.setItem("live",JSON.stringify(live))}catch(e){}};
+const all=()=>Object.values(months).flatMap(m=>Object.values(m)).sort((a,b)=>b.start-a.start);
+const dkey=t=>new Date(t).toLocaleDateString("en-CA");
+const tod=t=>{const d=new Date(t);return d.getHours()*60+d.getMinutes()};
+const oz=v=>(v/29.5735).toFixed(1);
+const time=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+const clock=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+const med=a=>{const s=[...a].sort((x,y)=>x-y),h=s.length>>1;return s.length%2?s[h]:(s[h-1]+s[h])/2};
+
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
+let API=store("api")||"",pending=store("pending")||{},busy=false;
+const say=t=>$("#status").textContent=t;
+async function api(body){
+  const r=await (await fetch(API,{method:"POST",body:JSON.stringify(body)})).json();
+  if(r.error)throw Error(r.error);
+  return r;
+}
+function group(list){months={};list.forEach(s=>{const k=dkey(s.start).slice(0,7);(months[k]=months[k]||{})[s.id]=s})}
+async function sync(){
+  if(!API){pending={};store("pending",pending);store("months",months);ready=true;say("");if(!editing&&document.activeElement.tagName!="INPUT")render();return}
+  if(busy)return;busy=true;
+  try{
+    while(Object.keys(pending).length){
+      const ops={...pending};say("Saving…");await api({action:"save",ops});
+      for(const id in ops)if(pending[id]===ops[id])delete pending[id];
+      store("pending",pending);
+    }
+    const r=await api({action:"list"});
+    const m=Object.fromEntries(r.sessions.map(s=>[s.id,s]));
+    for(const id in pending)pending[id]?m[id]=pending[id]:delete m[id];
+    group(Object.values(m));store("months",months);ready=true;say("");
+    if(!editing&&document.activeElement.tagName!="INPUT")render();
+  }catch(e){say("Can’t reach your sheet. Changes are kept on this phone and will retry.");busy=false;return}
+  busy=false;if(Object.keys(pending).length)sync();
+}
+function queue(id,s){pending[id]=s&&{...s,text:ldText(s.lds)};store("pending",pending);store("months",months);sync()}
+function put(s,old){
+  if(old)delete (months[dkey(old.start).slice(0,7)]||{})[old.id];
+  if(s){const k=dkey(s.start).slice(0,7);(months[k]=months[k]||{})[s.id]=s;queue(s.id,s)}
+  else queue(old.id,null);
+}
+function download({filename,data}){
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"text/csv"}));a.download=filename;a.click();return Promise.resolve();
+}
+function importCSV(text){
+  const sec=v=>{const p=v.trim().split(":");return +p[0]*60+ +(p[1]||0)};
+  let n=0;
+  text.trim().split(/\r?\n/).slice(1).forEach(line=>{
+    const m=line.match(/^([\d-]+),(\d+):(\d+)\s*([AP])M,(\d+),([\d.]+),"(.*)"/i);if(!m)return;
+    const [,d,h,mi,ap,min,ml,ld]=m;
+    const start=new Date(`${d}T${String(h%12+(ap.toUpperCase()=="P"?12:0)).padStart(2,"0")}:${mi}`).getTime();
+    const lds=ld.split("/").flatMap((g,p)=>g.split(",").filter(x=>x.trim()&&x.trim()!="none").map(x=>{const [a,b]=x.split("-");return{s:sec(a),e:b?sec(b):null,p}}));
+    const x={id:"c"+start,start,end:start+min*MIN,ml:+ml,lds};
+    const k=d.slice(0,7);(months[k]=months[k]||{})[x.id]=x;pending[x.id]={...x,text:ldText(lds)};n++;
+  });
+  store("pending",pending);render();sync().then(()=>say(n+" sessions imported"));
+}
+function predict(at){
+  const t=tod(at);
+  const near=all().filter(s=>{const d=Math.abs(tod(s.start)-t);return Math.min(d,1440-d)<=90&&s.start>at-14*DAY&&s.start<at&&s.lds.some(l=>!l.p)});
+  if(near.length<3)return {n:near.length,list:[]};
+  const list=[];
+  for(let i=0;i<5;i++){
+    const l=near.map(s=>s.lds.filter(l=>!l.p)[i]).filter(Boolean);
+    if(l.length/near.length<.3)break;
+    const len=l.filter(x=>x.e!=null).map(x=>x.e-x.s);
+    list.push({at:med(l.map(x=>x.s)),lo:Math.min(...l.map(x=>x.s)),hi:Math.max(...l.map(x=>x.s)),len:len.length?med(len):null,p:Math.round(100*l.length/near.length)});
+  }
+  return {n:near.length,list};
+}
+function predHTML(at){
+  const p=predict(at);
+  return `<section><h2>Predicted letdowns around ${time(at)}</h2>`+(p.list.length?p.list.map((l,i)=>`<div class="row"><span>Letdown ${i+1} at about <b>${clock(l.at)}</b><br><small>range ${clock(l.lo)} to ${clock(l.hi)}${l.len!=null?", lasts about "+clock(l.len):""}</small></span><span>${l.p}%</span></div>`).join("")+`<small>From ${p.n} sessions within 90 minutes of this time, past 14 days. Percent is how often each happened.</small>`:`<small>Needs 3 sessions with letdowns near this time. You have ${p.n}.</small>`)+"</section>";
+}
+
+const local=t=>{const d=new Date(t-new Date(t).getTimezoneOffset()*MIN);return d.toISOString().slice(0,16)};
+const ldText=l=>l.length?Array.from({length:Math.max(...l.map(x=>x.p||0))+1},(_,p)=>l.filter(x=>(x.p||0)==p).map(x=>clock(x.s)+(x.e!=null?"-"+clock(x.e):"")).join(", ")||"none").join(" / "):"";
+const partText=s=>s.parts?"power pump "+s.parts.map(q=>Math.round(((q.e??(s.end-s.start)/1000)-q.s)/60)).join(" + ")+" min":s.end>s.start?Math.round((s.end-s.start)/MIN)+" min":"";
+const sec=v=>{const p=v.trim().split(":");return p[0]===""?NaN:+p[0]*60+ +(p[1]||0)};
+function form(s){
+  return `<section><h2>${s.id?"Edit session":"Add a past session"}</h2>
+<label>Start<input id="fs" type="datetime-local" value="${local(s.start)}"></label>
+<label>Minutes<input id="fd" type="number" inputmode="numeric" value="${s.end?Math.round((s.end-s.start)/MIN):""}"></label>
+<label>Volume (mL)<input id="fv" type="number" inputmode="decimal" value="${s.ml??""}"></label>
+<label>Letdowns (use / between power pump parts)<input id="fl" placeholder="2:00, 5:00 / 3:30, 8:00" value="${ldText(s.lds)}"></label>
+<button class="p wide" data-a="save">Save session</button><button class="wide" data-a="close">Cancel</button></section>`;
+}
+
+function logView(){
+  const today=all().filter(s=>dkey(s.start)==dkey(Date.now()));
+  let h=`<section><span class="m">Today</span><div class="big">${oz(today.reduce((a,s)=>a+s.ml,0))} oz</div>${today.length} sessions<div id="since" class="m"></div></section>`;
+  if(editing)return h+form(editing);
+  if(!live)return h+`<button class="p wide" data-a="start">Start pumping</button><label>Started already? How many minutes ago<input id="ago" type="number" inputmode="numeric" min="1" placeholder="minutes"></label><button class="wide" data-a="ago">Start from then</button><button class="wide" data-a="add">Add a past session</button>`+predHTML(Date.now());
+  const parts=live.parts=live.parts||[{s:0,e:null}],n=parts.length,br=parts[n-1].e!=null,open=live.lds.some(l=>l.e==null&&!live.end);
+  h+=`<section><div class="big" id="timer"></div><span class="m">${!live.end&&br?"Break after part "+n:!live.end&&n>1?"Part "+n:""} Started ${time(live.start)}</span>`;
+  if(!live.end)h+=(br?`<button class="d wide" data-a="next">Start part ${n+1}</button>`:`<button class="d wide" data-a="ld">${open?"End letdown":"Start letdown"}</button><button class="wide" data-a="break">Take a break (power pump)</button>`)+`<button class="p wide" data-a="stop">Finish session</button>`;
+  else h+=`<label>Volume (mL)<input id="ml" type="number" inputmode="decimal"></label><button class="p wide" data-a="done">Save session</button><button class="wide" data-a="resume">Keep pumping</button>`;
+  h+=`<p>${live.lds.length?"Letdowns: "+ldText(live.lds):""}</p>${live.end?"":`<label>Started earlier than the timer shows? Add minutes<input id="ago" type="number" inputmode="numeric" min="1" placeholder="minutes"></label><button class="wide" data-a="ago">Move start earlier</button>`}<button data-a="discard">${armed=="live"?"Tap again to discard":"Discard"}</button></section>`;
+  return h+predHTML(live.start);
+}
+
+function historyView(){
+  const days={};all().forEach(s=>(days[dkey(s.start)]=days[dkey(s.start)]||[]).push(s));
+  return (editing?form(editing):"")+(dl?`<button class="wide" data-a="csv">Download full history (CSV)</button>`:"")+`<label>Import a history CSV<input type="file" accept=".csv" id="imp"></label><section><h2>Google Sheet sync</h2><small>${API?"Connected to your sheet.":"Not connected. Sessions are saved on this device only."}</small><label>Apps Script web app URL<input id="api" value="${API}" placeholder="https://script.google.com/macros/s/.../exec"></label><button class="wide" data-b="api">Save and sync</button>${API?`<button class="wide" data-b="unlink">Disconnect</button>`:""}</section>`+(Object.entries(days).slice(0,14).map(([d,l])=>`<section><h2>${new Date(d+"T12:00").toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})}: ${oz(l.reduce((a,s)=>a+s.ml,0))} oz</h2>${l.map(s=>`<div class="row"><span>${time(s.start)}, <b>${s.ml} mL</b><br><small>${partText(s)}${s.lds.length?", letdowns "+ldText(s.lds):""}</small></span><span><button data-a="edit" data-id="${s.id}">Edit</button> <button data-a="del" data-id="${s.id}">${armed==s.id?"Sure?":"Delete"}</button></span></div>`).join("")}</section>`).join("")||"<section>No sessions yet. Start one on the Log tab.</section>");
+}
+
+function insights(){
+  const S=all(),tot={};S.forEach(s=>tot[dkey(s.start)]=(tot[dkey(s.start)]||0)+s.ml);
+  const back=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return dkey(d)};
+  const roll=n=>{const v=[];for(let i=n;i<n+7;i++)if(tot[back(i)]!=null)v.push(tot[back(i)]);return v.length?avg(v):null};
+  const pts=[];for(let i=42;i>0;i--){const k=back(i),d=new Date(k+"T12:00");pts.push({d,v:tot[k]!=null?tot[k]/29.5735:null,r:tot[k]!=null?roll(i)/29.5735:null})}
+  const vals=pts.flatMap(p=>p.v==null?[]:[p.v,p.r]),lo=vals.length?Math.floor(Math.min(...vals))-1:0,hi=vals.length?Math.ceil(Math.max(...vals))+1:1;
+  const x=i=>i*23+18,y=v=>190-(v-lo)/(hi-lo)*165;
+  const line=k=>{let d="",pen="M";pts.forEach((p,i)=>{if(p[k]==null){pen="M";return}d+=pen+x(i)+" "+y(p[k]);pen="L"});return d};
+  const now=roll(1),prev=roll(8);
+  let h=`<section><h2>7-day rolling average</h2><div class="big">${now==null?"–":oz(now)+" oz"}</div><small>${now!=null&&prev!=null?(now>=prev?"Up ":"Down ")+oz(Math.abs(now-prev))+" oz from the 7 days before":"Completed days only; today is left out"}</small>
+<div id="chart" style="overflow-x:auto"><svg viewBox="0 0 980 225" style="width:980px;display:block" role="img" aria-label="Daily totals in ounces and rolling average, last 6 weeks"><path d="${line("v")}" fill="none" stroke="var(--main)" stroke-width="2"/><path d="${line("r")}" fill="none" stroke="var(--drop)" stroke-width="3" stroke-dasharray="6 4"/>${pts.map((p,i)=>(p.v==null?"":`<circle cx="${x(i)}" cy="${y(p.v)}" r="4" fill="var(--main)"/><text x="${x(i)}" y="${y(p.v)+(p.v<p.r?17:-9)}" font-size="10" text-anchor="middle" fill="var(--ink)">${p.v.toFixed(1)}</text>`)+`<text x="${x(i)}" y="212" font-size="10" text-anchor="middle" fill="var(--mute)">${p.d.getMonth()+1}/${p.d.getDate()}</text><text x="${x(i)}" y="223" font-size="9" text-anchor="middle" fill="var(--mute)">${"SMTWTFS"[p.d.getDay()]}</text>`).join("")}</svg></div><small>Last 6 weeks; swipe to see earlier days. Solid line with dots: each day’s total in oz. Dashed: 7-day average. The scale does not start at zero.</small></section>`;
+  const b=[...Array(8)].map(()=>[]);S.filter(s=>s.start>Date.now()-14*DAY).forEach(s=>b[Math.floor(tod(s.start)/180)].push(s));
+  const top=Math.max(1,...b.map(l=>avg(l.map(s=>s.ml))));
+  const hr=x=>(x%12||12)+(x%24<12?"am":"pm");
+  h+=`<section><h2>Time of day, past 14 days</h2>${b.map((l,i)=>{if(!l.length)return"";const f=l.flatMap(s=>s.lds.filter(x=>!x.p).slice(0,1).map(x=>x.s)),m=avg(l.map(s=>s.ml));return `<div class="row" style="display:block">${hr(i*3)} to ${hr(i*3+3)}: <b>${Math.round(m)} mL</b> average<div style="height:8px;border-radius:4px;background:var(--main);width:${m/top*100}%"></div><small>${l.length} sessions, ${f.length?avg(l.filter(s=>s.lds.length).map(s=>s.lds.length)).toFixed(1)+" letdowns when tracked, first at "+clock(med(f)):"no letdowns tracked yet"}</small></div>`}).join("")||"<small>Log a few sessions to see patterns.</small>"}</section>`;
+  return h;
+}
+
+function render(){
+  $("nav").innerHTML=["Log","History","Insights"].map(t=>`<button data-a="tab" data-id="${t}" aria-current="${t==tab}">${t}</button>`).join("");
+  $("#view").innerHTML=!ready?"":tab=="Log"?logView():tab=="History"?historyView():insights();
+  const c=$("#chart");if(c)c.scrollLeft=c.scrollWidth;
+  tick();
+}
+function tick(){const t=$("#timer");if(t&&live){const e=((live.end||Date.now())-live.start)/1000,q=(live.parts||[{s:0}]).at(-1);t.textContent=clock(e-(live.end?0:q.e??q.s))}
+  const n=$("#since"),last=Math.max(0,...all().map(s=>s.start).filter(x=>x<=Date.now()));if(n){const m=Math.floor((Date.now()-last)/MIN);n.textContent=last?`Last session started ${Math.floor(m/60)}h ${m%60}m ago, at ${time(last)}`:""}}
+setInterval(tick,1000);
+
+document.onclick=e=>{
+  const b=e.target.closest("[data-a]");if(!b)return;
+  const {a,id}=b.dataset,el=()=>Math.round((Date.now()-live.start)/1000),s=all().find(x=>x.id==id);
+  if(a=="tab"){tab=id;editing=null;armed=null}
+  if(!ready)return render();
+  if(a=="start")live={start:Date.now(),lds:[],parts:[{s:0,e:null}]};
+  if(a=="ago"){const m=+$("#ago").value;if(!(m>0&&m<=180))return $("#ago").focus();
+    live=live||{start:Date.now(),lds:[],parts:[{s:0,e:null}]};const d=Math.round(m*60);live.start-=d*1000;
+    (live.parts||[]).forEach((q,i)=>{if(i)q.s+=d;if(q.e!=null)q.e+=d});
+    live.lds.forEach(l=>{if(!l.p){l.s+=d;if(l.e!=null)l.e+=d}})}
+  if(a=="ld"){const n=live.parts.length-1,t=el()-live.parts[n].s,o=live.lds.find(l=>l.e==null);o?o.e=t:live.lds.push({s:t,e:null,p:n})}
+  if(a=="break"){const q=live.parts.at(-1),o=live.lds.find(l=>l.e==null);if(o)o.e=el()-q.s;q.e=el()}
+  if(a=="next")live.parts.push({s:el(),e:null});
+  if(a=="stop")live.end=Date.now();
+  if(a=="resume")delete live.end;
+  if(a=="done"){const v=$("#ml").value;if(v===""||+v<0)return $("#ml").focus();put({id:"s"+live.start,start:live.start,end:live.end,ml:+v,lds:live.lds,...(live.parts.length>1?{parts:live.parts.map(q=>({s:q.s,e:q.e??Math.round((live.end-live.start)/1000)}))}:{})});live=null}
+  if(a=="discard"){if(armed=="live"){live=null;armed=null}else armed="live"}
+  if(a=="add")editing={start:Date.now(),lds:[],ml:null};
+  if(a=="edit"){editing=s;scrollTo(0,0)}
+  if(a=="close")editing=null;
+  if(a=="save"){
+    const start=new Date($("#fs").value).getTime(),ml=$("#fv").value;
+    const lds=$("#fl").value.split("/").flatMap((g,p)=>g.split(",").filter(x=>x.trim()&&x.trim()!="none").map(x=>{const [a,b]=x.split("-");return{s:sec(a),e:b?sec(b):null,p}}));
+    if(!start||ml===""||+ml<0||lds.some(l=>isNaN(l.s)||(l.e!=null&&!(l.e>=l.s))))return $("#status").textContent="Check the start, volume and letdown times (like 2:00-5:30, 11:00).";
+    put({id:editing.id||"s"+Date.now(),start,end:start+(+$("#fd").value||0)*MIN,ml:+ml,lds:lds.sort((x,y)=>x.p-y.p||x.s-y.s),...(editing.parts?{parts:editing.parts}:{})},editing.id&&editing);
+    editing=null;$("#status").textContent="";
+  }
+  if(a=="del"){if(armed==id){put(null,s);armed=null}else armed=id}
+  if(a=="csv")download({filename:"pump-log.csv",data:["date,time,minutes,ml,letdowns",...all().map(x=>`${dkey(x.start)},${time(x.start)},${Math.round((x.end-x.start)/MIN)},${x.ml},"${ldText(x.lds)}"`)].join("\n")}).catch(()=>{});
+  keepLive();render();
+};
+
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-b]");if(!b)return;
+  if(b.dataset.b=="api"){
+    const u=$("#api").value.trim();
+    if(u&&!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u))return say("That doesn’t look like an Apps Script web app URL ending in /exec.");
+    API=u;store("api",u);
+    if(u){all().forEach(x=>pending[x.id]={...x,text:ldText(x.lds)});store("pending",pending)}
+    say(u?"Connecting…":"");render();sync();
+  }else{API="";store("api","");say("Disconnected. Your data stays on this device.");render()}
+});
+document.addEventListener("change",async e=>{if(e.target.id=="imp"&&e.target.files[0])importCSV(await e.target.files[0].text())});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
+window.addEventListener("online",sync);
+if(location.hash.startsWith("#api=")){try{API=decodeURIComponent(location.hash.slice(5));store("api",API);history.replaceState(null,"",location.pathname)}catch(e){}}
+const cached=store("months");
+if(cached){months=cached;ready=true}
+say(API&&!ready?"Loading…":"");render();sync();
+</script>

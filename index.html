@@ -91,6 +91,22 @@ function importCSV(text){
   });
   store("pending",pending);render();sync().then(()=>say(n+" sessions imported"));
 }
+function parseCSV(t){const R=[];let r=[],f="",q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}else if(c=='"')q=true;else if(c==","){r.push(f);f=""}else if(c=="\n"||c=="\r"){if(c=="\r"&&t[i+1]=="\n")i++;r.push(f);R.push(r);r=[];f=""}else f+=c}if(f||r.length){r.push(f);R.push(r)}return R}
+function importHuckleberry(text){
+  const R=parseCSV(text.replace(/^\uFEFF/,"")),h=R[0]||[],T=h.indexOf("Type"),S=h.indexOf("Start"),C=h.indexOf("Start Condition");
+  if(T<0||S<0||C<0)return say("That doesn’t look like a Huckleberry export (needs Type, Start and Start Condition columns).");
+  const have=new Set(all().map(s=>s.id));let n=0,skip=0,bad=0;
+  R.slice(1).forEach(r=>{
+    if(r[T]!="Pump")return;
+    const start=new Date((r[S]||"").replace(" ","T")).getTime(),m=(r[C]||"").match(/^([\d.]+)\s*(ml|oz)$/i);
+    if(!start||!m){bad++;return}
+    const id="h"+start;if(have.has(id)){skip++;return}
+    const ml=Math.round(+m[1]*(m[2].toLowerCase()=="oz"?29.5735:1)*10)/10,x={id,start,end:start,ml,lds:[]},k=dkey(start).slice(0,7);
+    (months[k]=months[k]||{})[id]=x;pending[id]={...x,text:""};have.add(id);n++;
+  });
+  store("pending",pending);store("months",months);render();
+  sync().then(()=>say(n+" pumping sessions imported"+(skip?", "+skip+" already there":"")+(bad?", "+bad+" skipped (unreadable)":"")));
+}
 function predict(at){
   const t=tod(at);
   const near=all().filter(s=>{const d=Math.abs(tod(s.start)-t);return Math.min(d,1440-d)<=90&&s.start>at-14*DAY&&s.start<at&&s.lds.some(l=>!l.p)});
@@ -137,7 +153,7 @@ function logView(){
 
 function historyView(){
   const days={};all().forEach(s=>(days[dkey(s.start)]=days[dkey(s.start)]||[]).push(s));
-  return (editing?form(editing):"")+(dl?`<button class="wide" data-a="csv">Download full history (CSV)</button>`:"")+`<label>Import a history CSV<input type="file" accept=".csv" id="imp"></label><section><h2>Google Sheet sync</h2><small>${API?"Connected to your sheet.":"Not connected. Sessions are saved on this device only."}</small><label>Apps Script web app URL<input id="api" value="${API}" placeholder="https://script.google.com/macros/s/.../exec"></label><button class="wide" data-b="api">Save and sync</button>${API?`<button class="wide" data-b="unlink">Disconnect</button>`:""}</section>`+(Object.entries(days).slice(0,14).map(([d,l])=>`<section><h2>${new Date(d+"T12:00").toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})}: ${oz(l.reduce((a,s)=>a+s.ml,0))} oz</h2>${l.map(s=>`<div class="row"><span>${time(s.start)}, <b>${s.ml} mL</b><br><small>${partText(s)}${s.lds.length?", letdowns "+ldText(s.lds):""}</small></span><span><button data-a="edit" data-id="${s.id}">Edit</button> <button data-a="del" data-id="${s.id}">${armed==s.id?"Sure?":"Delete"}</button></span></div>`).join("")}</section>`).join("")||"<section>No sessions yet. Start one on the Log tab.</section>");
+  return (editing?form(editing):"")+(dl?`<button class="wide" data-a="csv">Download full history (CSV)</button>`:"")+`<label>Import a history CSV<input type="file" accept=".csv" id="imp"></label><label>Import from Huckleberry (CSV export)<input type="file" accept=".csv" id="hub"></label><section><h2>Google Sheet sync</h2><small>${API?"Connected to your sheet.":"Not connected. Sessions are saved on this device only."}</small><label>Apps Script web app URL<input id="api" value="${API}" placeholder="https://script.google.com/macros/s/.../exec"></label><button class="wide" data-b="api">Save and sync</button>${API?`<button class="wide" data-b="unlink">Disconnect</button>`:""}</section>`+(Object.entries(days).slice(0,14).map(([d,l])=>`<section><h2>${new Date(d+"T12:00").toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})}: ${oz(l.reduce((a,s)=>a+s.ml,0))} oz</h2>${l.map(s=>`<div class="row"><span>${time(s.start)}, <b>${s.ml} mL</b><br><small>${partText(s)}${s.lds.length?", letdowns "+ldText(s.lds):""}</small></span><span><button data-a="edit" data-id="${s.id}">Edit</button> <button data-a="del" data-id="${s.id}">${armed==s.id?"Sure?":"Delete"}</button></span></div>`).join("")}</section>`).join("")||"<section>No sessions yet. Start one on the Log tab.</section>");
 }
 
 function insights(){
@@ -210,7 +226,7 @@ document.addEventListener("click",e=>{
     say(u?"Connecting…":"");render();sync();
   }else{API="";store("api","");say("Disconnected. Your data stays on this device.");render()}
 });
-document.addEventListener("change",async e=>{if(e.target.id=="imp"&&e.target.files[0])importCSV(await e.target.files[0].text())});
+document.addEventListener("change",async e=>{if(e.target.id=="imp"&&e.target.files[0])importCSV(await e.target.files[0].text());if(e.target.id=="hub"&&e.target.files[0])importHuckleberry(await e.target.files[0].text())});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
 window.addEventListener("online",sync);
 if(location.hash.startsWith("#api=")){try{API=decodeURIComponent(location.hash.slice(5));store("api",API);history.replaceState(null,"",location.pathname)}catch(e){}}

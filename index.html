@@ -21,6 +21,7 @@ button.d{background:var(--drop);color:#3a1f2e;border-color:var(--drop)}
 section{background:var(--card);border-radius:18px;padding:14px;margin-top:12px;border:1.5px solid var(--line);box-shadow:0 2px 0 var(--line)}
 h2{font-size:1rem;margin:0 0 8px}
 .big{font-size:3rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.grow{flex:1;min-width:0;overflow-wrap:anywhere}.acts{display:flex;flex-direction:column;gap:6px;flex-shrink:0;align-self:flex-start}.acts button{width:84px;min-height:40px;padding:6px}
 .row{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
 small,.m{color:var(--mute)}svg{width:100%;height:auto}
 </style>
@@ -153,7 +154,7 @@ function logView(){
 
 function historyView(){
   const days={};all().forEach(s=>(days[dkey(s.start)]=days[dkey(s.start)]||[]).push(s));
-  return (editing?form(editing):"")+""+(Object.entries(days).slice(0,14).map(([d,l])=>`<section><h2>${new Date(d+"T12:00").toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})}: ${oz(l.reduce((a,s)=>a+s.ml,0))} oz</h2>${l.map(s=>`<div class="row"><span>${time(s.start)}, <b>${s.ml} mL</b><br><small>${partText(s)}${s.lds.length?", letdowns "+ldText(s.lds):""}</small></span><span><button data-a="edit" data-id="${s.id}">Edit</button> <button data-a="del" data-id="${s.id}">${armed==s.id?"Sure?":"Delete"}</button></span></div>`).join("")}</section>`).join("")||"<section>No sessions yet. Start one on the Log tab. Moo!</section>");
+  return (editing?form(editing):"")+""+(Object.entries(days).slice(0,14).map(([d,l])=>`<section><h2>${new Date(d+"T12:00").toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})}: ${oz(l.reduce((a,s)=>a+s.ml,0))} oz</h2>${l.map(s=>`<div class="row"><span class="grow">${time(s.start)}, <b>${s.ml} mL</b><br><small>${partText(s)}${s.lds.length?", letdowns "+ldText(s.lds):""}</small></span><span class="acts"><button data-a="edit" data-id="${s.id}">Edit</button><button data-a="del" data-id="${s.id}">${armed==s.id?"Sure?":"Delete"}</button></span></div>`).join("")}</section>`).join("")||"<section>No sessions yet. Start one on the Log tab. Moo!</section>");
 }
 
 function adminView(){

@@ -161,16 +161,16 @@ function adminView(){
 }
 
 function paceHTML(){
-  const S=all(),tot={},nowT=tod(Date.now()),today=dkey(Date.now());
-  S.forEach(s=>tot[dkey(s.start)]=(tot[dkey(s.start)]||0)+s.ml);
-  const so=tot[today]||0,rem=[],tots=[];
-  for(let i=1;i<=14;i++){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-i);const k=dkey(d);if(tot[k]==null)continue;
-    const cum=S.filter(s=>dkey(s.start)==k&&tod(s.start)<=nowT).reduce((a,s)=>a+s.ml,0);rem.push(tot[k]-cum);tots.push(tot[k])}
+  const S=all(),tot={},today=dkey(Date.now()),byDay={};
+  S.forEach(s=>{const k=dkey(s.start);tot[k]=(tot[k]||0)+s.ml;(byDay[k]=byDay[k]||[]).push(s)});
+  const mine=(byDay[today]||[]).sort((a,b)=>a.start-b.start),k=mine.length,so=tot[today]||0,rem=[],tots=[];
+  for(let i=1;i<=14;i++){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-i);const key=dkey(d);if(tot[key]==null)continue;
+    const cum=byDay[key].sort((a,b)=>a.start-b.start).slice(0,k).reduce((a,s)=>a+s.ml,0);rem.push(tot[key]-cum);tots.push(tot[key])}
   if(rem.length<5)return `<section><h2>Today’s pace</h2><small>Needs at least 5 earlier days of history to project today. You have ${rem.length}.</small></section>`;
   const q=(a,p)=>[...a].sort((x,y)=>x-y)[Math.round((a.length-1)*p)];
   const mid=so+avg(rem),lo=so+q(rem,.25),hi=so+q(rem,.75),typ=avg(tots),diff=mid-typ,pct=diff/typ*100;
   const msg=Math.abs(pct)<3?`<b>About on par</b> with your typical day (${oz(typ)} oz)`:`<b>${diff>0?"Ahead of":"Behind"}</b> your typical day by ${oz(Math.abs(diff))} oz (${oz(typ)} oz)`;
-  return `<section><h2>Today’s pace</h2><div class="big">${oz(mid)} oz</div><div>Likely finish: ${oz(lo)} to ${oz(hi)} oz</div><div>${msg}</div><small>So far today: ${oz(so)} oz. Projected from how the last ${rem.length} days went from this time of day onward. The range is the middle half of those days.</small></section>`;
+  return `<section><h2>Today’s pace</h2><div class="big">${oz(mid)} oz</div><div>Likely finish: ${oz(lo)} to ${oz(hi)} oz</div><div>${msg}</div><small>So far today: ${oz(so)} oz in ${k} ${k==1?"pump":"pumps"}. Projected from how the last ${rem.length} days went after their first ${k} ${k==1?"pump":"pumps"}. It updates after each pump and stays put in between. The range is the middle half of those days.</small></section>`;
 }
 function insights(){
   const S=all(),tot={};S.forEach(s=>tot[dkey(s.start)]=(tot[dkey(s.start)]||0)+s.ml);

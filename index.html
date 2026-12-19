@@ -157,7 +157,7 @@ function historyView(){
 }
 
 function adminView(){
-  return (dl?`<button class="wide" data-a="csv">Download full history (CSV)</button>`:"")+`<label>Import a history CSV<input type="file" accept=".csv" id="imp"></label><label>Import from Huckleberry (CSV export)<input type="file" accept=".csv" id="hub"></label><section><h2>Google Sheet sync</h2><small>${API?"Connected to your sheet.":"Not connected. Sessions are saved on this device only."}</small><label>Apps Script web app URL<input id="api" value="${API}" placeholder="https://script.google.com/macros/s/.../exec"></label><button class="wide" data-b="api">Save and sync</button>${API?`<button class="wide" data-b="unlink">Disconnect</button>`:""}</section>`;
+  return `<section><h2>Import &amp; export</h2>${dl?`<button class="wide" data-a="csv">Download full history (CSV)</button>`:""}<label>Import history CSV<input type="file" accept=".csv" id="imp"></label><label>Import from Huckleberry<input type="file" accept=".csv" id="hub"></label></section><section><h2>Google Sheet sync</h2><small>${API?"Connected":"Not connected"}</small><label>Apps Script web app URL<input id="api" value="${API}" placeholder="https://script.google.com/macros/s/.../exec"></label><button class="wide" data-b="api">Save and sync</button>${API?`<button class="wide" data-b="unlink">Disconnect</button>`:""}</section>`;
 }
 
 function paceHTML(){
@@ -166,11 +166,11 @@ function paceHTML(){
   const mine=(byDay[today]||[]).sort((a,b)=>a.start-b.start),k=mine.length,so=tot[today]||0,rem=[],tots=[];
   for(let i=1;i<=14;i++){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-i);const key=dkey(d);if(tot[key]==null)continue;
     const cum=byDay[key].sort((a,b)=>a.start-b.start).slice(0,k).reduce((a,s)=>a+s.ml,0);rem.push(tot[key]-cum);tots.push(tot[key])}
-  if(rem.length<5)return `<section><h2>Today’s pace</h2><small>Needs at least 5 earlier days of history to project today. You have ${rem.length}.</small></section>`;
+  if(rem.length<5)return `<section><h2>Today’s pace</h2><small>Needs 5 days of history.</small></section>`;
   const q=(a,p)=>[...a].sort((x,y)=>x-y)[Math.round((a.length-1)*p)];
   const mid=so+avg(rem),lo=so+q(rem,.25),hi=so+q(rem,.75),typ=avg(tots),diff=mid-typ,pct=diff/typ*100;
   const msg=Math.abs(pct)<3?`<b>About on par</b> with your typical day (${oz(typ)} oz)`:`<b>${diff>0?"Ahead of":"Behind"}</b> your typical day by ${oz(Math.abs(diff))} oz (${oz(typ)} oz)`;
-  return `<section><h2>Today’s pace</h2><div class="big">${oz(mid)} oz</div><div>Likely finish: ${oz(lo)} to ${oz(hi)} oz</div><div>${msg}</div><small>So far today: ${oz(so)} oz in ${k} ${k==1?"pump":"pumps"}. Projected from how the last ${rem.length} days went after their first ${k} ${k==1?"pump":"pumps"}. It updates after each pump and stays put in between. The range is the middle half of those days.</small></section>`;
+  return `<section><h2>Today’s pace</h2><div class="big">${oz(mid)} oz</div><div>Likely finish: ${oz(lo)} to ${oz(hi)} oz</div><div>${msg}</div><small>${oz(so)} oz so far in ${k} ${k==1?"pump":"pumps"}</small></section>`;
 }
 function insights(){
   const S=all(),tot={};S.forEach(s=>tot[dkey(s.start)]=(tot[dkey(s.start)]||0)+s.ml);
@@ -187,7 +187,7 @@ function insights(){
   if(now!=null&&prev!=null){const d=now-prev,pct=d/prev*100;trend=Math.abs(pct)<3?`<b>Flat</b>: within 3% of the 7 days before (${oz(prev)} oz)`:`<b>${d>0?"Up":"Down"}</b> ${oz(Math.abs(d))} oz (${Math.abs(pct).toFixed(1)}%) from the 7 days before`}
   const mon=d=>d.toLocaleDateString([],{month:"short"});
   let h=paceHTML()+`<section><h2>7-day rolling average</h2><div class="big">${now==null?"–":oz(now)+" oz"}</div><div>${trend}</div>
-<div id="chart" style="overflow-x:auto"><svg viewBox="0 0 1290 232" style="width:1290px;display:block" role="img" aria-label="Daily totals in ounces and rolling average, last 6 weeks"><path d="${line("v")}" fill="none" stroke="var(--main)" stroke-width="2"/><path d="${line("r")}" fill="none" stroke="var(--drop)" stroke-width="3" stroke-dasharray="6 4"/>${pts.map((p,i)=>(p.v==null?"":`<circle cx="${x(i)}" cy="${y(p.v)}" r="4" fill="var(--main)"/><text x="${x(i)}" y="${y(p.v)+(p.v<p.r?18:-9)}" font-size="12" text-anchor="middle" fill="var(--ink)">${p.v.toFixed(1)}</text>`)+(i==0||p.d.getMonth()!=pts[i-1].d.getMonth()?`<text x="${x(i)}" y="196" font-size="13" font-weight="700" text-anchor="middle" fill="var(--ink)">${mon(p.d)}</text>`:"")+`<text x="${x(i)}" y="212" font-size="14" text-anchor="middle" fill="var(--ink)">${p.d.getDate()}</text><text x="${x(i)}" y="227" font-size="11" text-anchor="middle" fill="var(--mute)">${"SMTWTFS"[p.d.getDay()]}</text>`).join("")}</svg></div><small>Last 6 weeks; swipe to see earlier days. Solid line with dots: each day’s total in oz. Dashed: 7-day average. Scale runs ${lo} to ${hi} oz.</small></section>`;
+<div id="chart" style="overflow-x:auto"><svg viewBox="0 0 1290 232" style="width:1290px;display:block" role="img" aria-label="Daily totals in ounces and rolling average, last 6 weeks"><path d="${line("v")}" fill="none" stroke="var(--main)" stroke-width="2"/><path d="${line("r")}" fill="none" stroke="var(--drop)" stroke-width="3" stroke-dasharray="6 4"/>${pts.map((p,i)=>(p.v==null?"":`<circle cx="${x(i)}" cy="${y(p.v)}" r="4" fill="var(--main)"/><text x="${x(i)}" y="${y(p.v)+(p.v<p.r?18:-9)}" font-size="12" text-anchor="middle" fill="var(--ink)">${p.v.toFixed(1)}</text>`)+(i==0||p.d.getMonth()!=pts[i-1].d.getMonth()?`<text x="${x(i)}" y="196" font-size="13" font-weight="700" text-anchor="middle" fill="var(--ink)">${mon(p.d)}</text>`:"")+`<text x="${x(i)}" y="212" font-size="14" text-anchor="middle" fill="var(--ink)">${p.d.getDate()}</text><text x="${x(i)}" y="227" font-size="11" text-anchor="middle" fill="var(--mute)">${"SMTWTFS"[p.d.getDay()]}</text>`).join("")}</svg></div><small>Dots: daily total. Dashed: 7-day average.</small></section>`;
   const b=[...Array(8)].map(()=>[]);S.filter(s=>s.start>Date.now()-14*DAY).forEach(s=>b[Math.floor(tod(s.start)/180)].push(s));
   const top=Math.max(1,...b.map(l=>avg(l.map(s=>s.ml))));
   const hr=x=>(x%12||12)+(x%24<12?"am":"pm");
@@ -211,7 +211,7 @@ function insights(){
 
 function locked(){return ENC&&!API&&!store("local")}
 function render(){
-  if(locked()){$("nav").innerHTML="";$("#view").innerHTML=`<section><h2>Unlock</h2><label>Password<input id="upw" type="password" autocomplete="current-password"></label><button class="p wide" data-b="unlock">Unlock and sync</button><button class="wide" data-b="skip">Use on this device only</button><small>You only need this once on each device.</small></section>`;return}
+  if(locked()){$("nav").innerHTML="";$("#view").innerHTML=`<section><h2>Unlock</h2><label>Password<input id="upw" type="password" autocomplete="current-password"></label><button class="p wide" data-b="unlock">Unlock and sync</button><button class="wide" data-b="skip">Use on this device only</button></section>`;return}
   $("nav").innerHTML=["Log","Insights","History","Admin"].map(t=>`<button data-a="tab" data-id="${t}" aria-current="${t==tab}">${t}</button>`).join("");
   $("#view").innerHTML=!ready?"":tab=="Log"?logView():tab=="History"?historyView():tab=="Admin"?adminView():insights();
   const c=$("#chart");if(c)c.scrollLeft=c.scrollWidth;

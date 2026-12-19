@@ -6,9 +6,9 @@
 <meta name="claude:search" content="A phone-friendly breast pumping tracker. Time sessions, record volumes and letdowns, and see daily totals, a 7-day rolling average chart, time-of-day patterns and predicted letdown times.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
-:root{--bg:#f3f1f8;--card:#fff;--ink:#2b2340;--mute:#6d6584;--main:#5b3fa8;--on:#fff;--drop:#e9a825;--line:#ddd8ea;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171322;--card:#221c31;--ink:#efeaf9;--mute:#aaa2c0;--main:#b7a1f5;--on:#1d1630;--drop:#f2bd4e;--line:#3a3250;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#171322;--card:#221c31;--ink:#efeaf9;--mute:#aaa2c0;--main:#b7a1f5;--on:#1d1630;--drop:#f2bd4e;--line:#3a3250;color-scheme:dark}
+:root{--bg:#fdf0f5;--card:#fff;--ink:#3a1f2e;--mute:#7a5a6b;--main:#c2185b;--on:#fff;--drop:#e9a825;--line:#f0d4e0;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1f1219;--card:#2b1923;--ink:#fbeaf2;--mute:#c9a6b8;--main:#f48fb1;--on:#2a0f1c;--drop:#f2bd4e;--line:#4a2d3c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1f1219;--card:#2b1923;--ink:#fbeaf2;--mute:#c9a6b8;--main:#f48fb1;--on:#2a0f1c;--drop:#f2bd4e;--line:#4a2d3c;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
 main{max-width:480px;margin:auto;padding:14px}
@@ -16,7 +16,7 @@ nav{display:flex;gap:6px}nav button{flex:1}
 button,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px}
 input{width:100%}label{display:block;margin:8px 0;color:var(--mute)}
 button.p,nav button[aria-current=true]{background:var(--main);color:var(--on);border-color:var(--main)}
-button.d{background:var(--drop);color:#2b2340;border-color:var(--drop)}
+button.d{background:var(--drop);color:#3a1f2e;border-color:var(--drop)}
 .wide{width:100%;margin-top:8px;min-height:56px}
 section{background:var(--card);border-radius:14px;padding:14px;margin-top:12px}
 h2{font-size:1rem;margin:0 0 8px}
@@ -160,17 +160,34 @@ function adminView(){
   return (dl?`<button class="wide" data-a="csv">Download full history (CSV)</button>`:"")+`<label>Import a history CSV<input type="file" accept=".csv" id="imp"></label><label>Import from Huckleberry (CSV export)<input type="file" accept=".csv" id="hub"></label><section><h2>Google Sheet sync</h2><small>${API?"Connected to your sheet.":"Not connected. Sessions are saved on this device only."}</small><label>Apps Script web app URL<input id="api" value="${API}" placeholder="https://script.google.com/macros/s/.../exec"></label><button class="wide" data-b="api">Save and sync</button>${API?`<button class="wide" data-b="unlink">Disconnect</button>`:""}</section>`;
 }
 
+function paceHTML(){
+  const S=all(),tot={},nowT=tod(Date.now()),today=dkey(Date.now());
+  S.forEach(s=>tot[dkey(s.start)]=(tot[dkey(s.start)]||0)+s.ml);
+  const so=tot[today]||0,rem=[],tots=[];
+  for(let i=1;i<=14;i++){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-i);const k=dkey(d);if(tot[k]==null)continue;
+    const cum=S.filter(s=>dkey(s.start)==k&&tod(s.start)<=nowT).reduce((a,s)=>a+s.ml,0);rem.push(tot[k]-cum);tots.push(tot[k])}
+  if(rem.length<5)return `<section><h2>Today’s pace</h2><small>Needs at least 5 earlier days of history to project today. You have ${rem.length}.</small></section>`;
+  const q=(a,p)=>[...a].sort((x,y)=>x-y)[Math.round((a.length-1)*p)];
+  const mid=so+avg(rem),lo=so+q(rem,.25),hi=so+q(rem,.75),typ=avg(tots),diff=mid-typ,pct=diff/typ*100;
+  const msg=Math.abs(pct)<3?`<b>About on par</b> with your typical day (${oz(typ)} oz)`:`<b>${diff>0?"Ahead of":"Behind"}</b> your typical day by ${oz(Math.abs(diff))} oz (${oz(typ)} oz)`;
+  return `<section><h2>Today’s pace</h2><div class="big">${oz(mid)} oz</div><div>Likely finish: ${oz(lo)} to ${oz(hi)} oz</div><div>${msg}</div><small>So far today: ${oz(so)} oz. Projected from how the last ${rem.length} days went from this time of day onward. The range is the middle half of those days.</small></section>`;
+}
 function insights(){
   const S=all(),tot={};S.forEach(s=>tot[dkey(s.start)]=(tot[dkey(s.start)]||0)+s.ml);
   const back=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return dkey(d)};
   const roll=n=>{const v=[];for(let i=n;i<n+7;i++)if(tot[back(i)]!=null)v.push(tot[back(i)]);return v.length?avg(v):null};
   const pts=[];for(let i=42;i>0;i--){const k=back(i),d=new Date(k+"T12:00");pts.push({d,v:tot[k]!=null?tot[k]/29.5735:null,r:tot[k]!=null?roll(i)/29.5735:null})}
-  const vals=pts.flatMap(p=>p.v==null?[]:[p.v,p.r]),lo=vals.length?Math.floor(Math.min(...vals))-1:0,hi=vals.length?Math.ceil(Math.max(...vals))+1:1;
-  const x=i=>i*23+18,y=v=>190-(v-lo)/(hi-lo)*165;
+  const vals=pts.flatMap(p=>p.v==null?[]:[p.v,p.r]);
+  let lo=0,hi=1;
+  if(vals.length){const mn=Math.min(...vals),mx=Math.max(...vals),pad=Math.max(3,(mx-mn)*.75);lo=Math.max(0,Math.floor(mn-pad));hi=Math.ceil(mx+pad)}
+  const x=i=>i*30+20,y=v=>175-(v-lo)/(hi-lo)*140;
   const line=k=>{let d="",pen="M";pts.forEach((p,i)=>{if(p[k]==null){pen="M";return}d+=pen+x(i)+" "+y(p[k]);pen="L"});return d};
   const now=roll(1),prev=roll(8);
-  let h=`<section><h2>7-day rolling average</h2><div class="big">${now==null?"–":oz(now)+" oz"}</div><small>${now!=null&&prev!=null?(now>=prev?"Up ":"Down ")+oz(Math.abs(now-prev))+" oz from the 7 days before":"Completed days only; today is left out"}</small>
-<div id="chart" style="overflow-x:auto"><svg viewBox="0 0 980 225" style="width:980px;display:block" role="img" aria-label="Daily totals in ounces and rolling average, last 6 weeks"><path d="${line("v")}" fill="none" stroke="var(--main)" stroke-width="2"/><path d="${line("r")}" fill="none" stroke="var(--drop)" stroke-width="3" stroke-dasharray="6 4"/>${pts.map((p,i)=>(p.v==null?"":`<circle cx="${x(i)}" cy="${y(p.v)}" r="4" fill="var(--main)"/><text x="${x(i)}" y="${y(p.v)+(p.v<p.r?17:-9)}" font-size="10" text-anchor="middle" fill="var(--ink)">${p.v.toFixed(1)}</text>`)+`<text x="${x(i)}" y="212" font-size="10" text-anchor="middle" fill="var(--mute)">${p.d.getMonth()+1}/${p.d.getDate()}</text><text x="${x(i)}" y="223" font-size="9" text-anchor="middle" fill="var(--mute)">${"SMTWTFS"[p.d.getDay()]}</text>`).join("")}</svg></div><small>Last 6 weeks; swipe to see earlier days. Solid line with dots: each day’s total in oz. Dashed: 7-day average. The scale does not start at zero.</small></section>`;
+  let trend="Completed days only; today is left out";
+  if(now!=null&&prev!=null){const d=now-prev,pct=d/prev*100;trend=Math.abs(pct)<3?`<b>Flat</b>: within 3% of the 7 days before (${oz(prev)} oz)`:`<b>${d>0?"Up":"Down"}</b> ${oz(Math.abs(d))} oz (${Math.abs(pct).toFixed(1)}%) from the 7 days before`}
+  const mon=d=>d.toLocaleDateString([],{month:"short"});
+  let h=paceHTML()+`<section><h2>7-day rolling average</h2><div class="big">${now==null?"–":oz(now)+" oz"}</div><div>${trend}</div>
+<div id="chart" style="overflow-x:auto"><svg viewBox="0 0 1290 232" style="width:1290px;display:block" role="img" aria-label="Daily totals in ounces and rolling average, last 6 weeks"><path d="${line("v")}" fill="none" stroke="var(--main)" stroke-width="2"/><path d="${line("r")}" fill="none" stroke="var(--drop)" stroke-width="3" stroke-dasharray="6 4"/>${pts.map((p,i)=>(p.v==null?"":`<circle cx="${x(i)}" cy="${y(p.v)}" r="4" fill="var(--main)"/><text x="${x(i)}" y="${y(p.v)+(p.v<p.r?18:-9)}" font-size="12" text-anchor="middle" fill="var(--ink)">${p.v.toFixed(1)}</text>`)+(i==0||p.d.getMonth()!=pts[i-1].d.getMonth()?`<text x="${x(i)}" y="196" font-size="13" font-weight="700" text-anchor="middle" fill="var(--ink)">${mon(p.d)}</text>`:"")+`<text x="${x(i)}" y="212" font-size="14" text-anchor="middle" fill="var(--ink)">${p.d.getDate()}</text><text x="${x(i)}" y="227" font-size="11" text-anchor="middle" fill="var(--mute)">${"SMTWTFS"[p.d.getDay()]}</text>`).join("")}</svg></div><small>Last 6 weeks; swipe to see earlier days. Solid line with dots: each day’s total in oz. Dashed: 7-day average. Scale runs ${lo} to ${hi} oz.</small></section>`;
   const b=[...Array(8)].map(()=>[]);S.filter(s=>s.start>Date.now()-14*DAY).forEach(s=>b[Math.floor(tod(s.start)/180)].push(s));
   const top=Math.max(1,...b.map(l=>avg(l.map(s=>s.ml))));
   const hr=x=>(x%12||12)+(x%24<12?"am":"pm");

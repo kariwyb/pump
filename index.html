@@ -192,6 +192,20 @@ function insights(){
   const top=Math.max(1,...b.map(l=>avg(l.map(s=>s.ml))));
   const hr=x=>(x%12||12)+(x%24<12?"am":"pm");
   h+=`<section><h2>Time of day, past 14 days</h2>${b.map((l,i)=>{if(!l.length)return"";const f=l.flatMap(s=>s.lds.filter(x=>!x.p).slice(0,1).map(x=>x.s)),m=avg(l.map(s=>s.ml));return `<div class="row" style="display:block">${hr(i*3)} to ${hr(i*3+3)}: <b>${Math.round(m)} mL</b> average<div style="height:8px;border-radius:4px;background:var(--main);width:${m/top*100}%"></div><small>${l.length} sessions, ${f.length?avg(l.filter(s=>s.lds.length).map(s=>s.lds.length)).toFixed(1)+" letdowns when tracked, first at "+clock(med(f)):"no letdowns tracked yet"}</small></div>`}).join("")||"<small>Log a few sessions to see patterns.</small>"}</section>`;
+  {
+    const goal=new Date(2027,4,9),t0=new Date();t0.setHours(0,0,0,0);
+    const left=Math.round((goal-t0)/DAY),done=Math.min(365,Math.max(0,365-left)),pct=Math.round(done/365*100);
+    h+=left>0?`<section><h2>Road to one year</h2><div class="big">${left}</div><div>days to go until ${goal.toLocaleDateString([],{month:"long",day:"numeric",year:"numeric"})}</div>
+<div style="height:14px;border-radius:7px;background:var(--line);margin:10px 0 6px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--main);border-radius:7px"></div></div>
+<small>Day ${done} of 365, ${pct}% of the way. About ${Math.ceil(left/7)} weeks left.</small></section>`:`<section><h2>One year!</h2><div class="big">You made it</div><small>${goal.toLocaleDateString([],{month:"long",day:"numeric",year:"numeric"})}</small></section>`;
+  }
+  if(S.length){
+    const ml=S.reduce((x,q)=>x+q.ml,0),o=ml/29.5735,first=Math.min(...S.map(q=>q.start)),n=x=>Math.round(x).toLocaleString();
+    h+=`<section><h2>Lifetime</h2><div class="big">${S.length.toLocaleString()}</div><div>pump sessions</div>
+<div class="row"><span>Total volume</span><b>${n(ml)} mL</b></div><div class="row"><span>In ounces</span><b>${n(o)} oz</b></div><div class="row"><span>In gallons</span><b>${(o/128).toFixed(1)} gal</b></div><div class="row"><span>In 4 oz bottles</span><b>${n(o/4)}</b></div>
+<h2 style="margin-top:14px">Next up</h2>${[[S.length,100,"sessions",x=>n(x)],[o/128,10,"gallons",x=>x.toFixed(1)],[o/4,500,"bottles",x=>n(x)]].map(([v,st,w,f])=>{const t=(Math.floor(v/st)+1)*st;return `<div class="row"><span>${t.toLocaleString()} ${w}</span><b>${w=="gallons"?(t-v).toFixed(1):n(t-v)} to go</b></div>`}).join("")}
+<small>Since ${new Date(first).toLocaleDateString([],{month:"long",day:"numeric",year:"numeric"})}. US gallons.</small></section>`;
+  }
   return h;
 }
 

@@ -118,10 +118,10 @@ function predict(at){
   const t=tod(at);
   const near=all().filter(s=>{const d=Math.abs(tod(s.start)-t);return Math.min(d,1440-d)<=90&&s.start>at-14*DAY&&s.start<at});
   const sets=near.map(s=>s.lds.filter(l=>!l.p&&l.s<1800).map(l=>l.s).sort((a,b)=>a-b)).filter(L=>L.length);
-  if(sets.length<3)return {n:sets.length};
+  if(!sets.length)return {n:0};
   const W=120,q=(a,p)=>[...a].sort((x,y)=>x-y)[Math.round((a.length-1)*p)];
   const stat=lists=>{const v=lists.flat(),has=lists.filter(L=>L.length).length;
-    if(has<3)return {has,n:sets.length,chance:Math.round(100*has/sets.length)};
+    if(!has)return {has,n:sets.length,chance:0};
     const lo=Math.floor(Math.min(...v)/W),hi=Math.floor(Math.max(...v)/W),bins=Array(hi-lo+1).fill(0);
     lists.forEach(L=>new Set(L.map(x=>Math.floor(x/W))).forEach(b=>bins[b-lo]++));
     const pct=bins.map(c=>Math.round(100*c/has));
@@ -130,13 +130,13 @@ function predict(at){
 }
 function predHTML(at){
   const p=predict(at),h=`<section><h2>Letdown timing</h2>`;
-  if(!p.W)return h+`<small>Needs 3 sessions with letdowns near this time. You have ${p.n}.</small></section>`;
+  if(!p.W)return h+`<small>Nothing to go on yet. Log letdowns in a few pumps around this time of day and this will fill in.</small></section>`;
   const block=(name,x)=>{
-    if(!x.pct)return `<div style="margin:12px 0 4px"><b>${name}</b></div><div class="m">Happened in ${x.chance}% of sessions (${x.has} of ${x.n}). Not enough yet to show timing.</div>`;
-    return `<div style="margin:12px 0 4px"><b>${name}</b> <span class="m">in ${x.chance}% of sessions</span></div>
+    if(!x.pct)return `<div style="margin:12px 0 4px"><b>${name}</b></div><div class="m">None logged yet in these ${x.n} sessions.</div>`;
+    return `<div style="margin:12px 0 4px"><b>${name}</b> <span class="m">in ${x.chance}% of sessions${x.has<3?` (${x.has} of ${x.n})`:""}</span></div>
 <div>Most likely <b>${clock((x.lo+x.peak)*p.W)} to ${clock((x.lo+x.peak+1)*p.W)}</b></div>
-<div class="m">Usually between ${clock(x.a)} and ${clock(x.b)}, middle around ${clock(x.mid)}.</div>
-<div style="margin:6px 0">${x.pct.map((v,i)=>`<div style="display:grid;grid-template-columns:96px 1fr 40px;align-items:center;gap:8px;padding:2px 0"><span class="m" style="white-space:nowrap">${clock((x.lo+i)*p.W)}–${clock((x.lo+i+1)*p.W)}</span><div style="height:10px;border-radius:5px;background:var(--line)"><div style="height:100%;width:${v}%;border-radius:5px;background:var(--main);opacity:${i==x.peak?1:.45}"></div></div><b style="text-align:right">${v}%</b></div>`).join("")}</div>`};
+<div class="m">${x.has<3?`Only ${x.has} so far, at ${[...new Set([x.a,x.b].map(clock))].join(" and ")}.`:`Usually between ${clock(x.a)} and ${clock(x.b)}, middle around ${clock(x.mid)}.`}</div>
+<div style="margin:6px 0">${x.pct.map((v,i)=>`<div style="display:grid;grid-template-columns:96px 1fr 46px;align-items:center;gap:8px;padding:2px 0"><span class="m" style="white-space:nowrap">${clock((x.lo+i)*p.W)}–${clock((x.lo+i+1)*p.W)}</span><div style="height:10px;border-radius:5px;background:var(--line)"><div style="height:100%;width:${v}%;border-radius:5px;background:var(--main);opacity:${i==x.peak?1:.45}"></div></div><b style="text-align:right">${v}%</b></div>`).join("")}</div>`};
   return h+block("1st letdown",p.k1)+block("2nd letdown",p.k2)+block("3rd letdown",p.k3)+`<small>From ${p.n} sessions within 90 minutes of ${time(at)}, past 14 days. Times are into the session. Bars show where it lands, in 2-minute windows, among sessions that had it.</small></section>`;
 }
 

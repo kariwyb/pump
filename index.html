@@ -40,7 +40,7 @@ let months={},tab="Log",editing=null,dl=true,ready=false,chain=Promise.resolve()
 try{live=JSON.parse(localStorage.getItem("live"))}catch(e){}
 const keepLive=()=>{try{localStorage.setItem("live",JSON.stringify(live))}catch(e){}};
 const all=()=>Object.values(months).flatMap(m=>Object.values(m)).sort((a,b)=>b.start-a.start);
-const dkey=t=>new Date(t).toLocaleDateString("en-CA");
+const dkey=t=>{const d=new Date(t);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const tod=t=>{const d=new Date(t);return d.getHours()*60+d.getMinutes()};
 const oz=v=>(v/29.5735).toFixed(1);
 const time=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
@@ -57,24 +57,26 @@ async function api(body){
   return r;
 }
 function group(list){months={};list.forEach(s=>{const k=dkey(s.start).slice(0,7);(months[k]=months[k]||{})[s.id]=s})}
-async function sync(){
+let lastSnap="";
+async function sync(full=true){
   if(!API){pending={};store("pending",pending);store("months",months);ready=true;say("");if(!editing&&document.activeElement.tagName!="INPUT")render();return}
-  if(busy)return;busy=true;
+  if(busy)return;busy=true;let saved=false;
   try{
     while(Object.keys(pending).length){
-      const ops={...pending};say("Saving…");await api({action:"save",ops});
+      const ops={...pending};say("Saving…");await api({action:"save",ops});saved=true;
       for(const id in ops)if(pending[id]===ops[id])delete pending[id];
       store("pending",pending);
     }
+    if(saved&&!full){say("");busy=false;return}
     const r=await api({action:"list"});
     const m=Object.fromEntries(r.sessions.map(s=>[s.id,s]));
     for(const id in pending)pending[id]?m[id]=pending[id]:delete m[id];
-    group(Object.values(m));store("months",months);ready=true;say("");
-    if(!editing&&document.activeElement.tagName!="INPUT")render();
+    group(Object.values(m));const snap=JSON.stringify(months),first=!ready;ready=true;say("");
+    if(snap!==lastSnap||first){lastSnap=snap;store("months",months);if(!editing&&document.activeElement.tagName!="INPUT")render()}
   }catch(e){say("Can’t reach your sheet. Changes are kept on this phone and will retry.");busy=false;return}
-  busy=false;if(Object.keys(pending).length)sync();
+  busy=false;if(Object.keys(pending).length)sync(false);
 }
-function queue(id,s){pending[id]=s&&{...s,text:ldText(s.lds)};store("pending",pending);store("months",months);sync()}
+function queue(id,s){pending[id]=s&&{...s,text:ldText(s.lds)};store("pending",pending);store("months",months);sync(false)}
 function put(s,old){
   if(old)delete (months[dkey(old.start).slice(0,7)]||{})[old.id];
   if(s){const k=dkey(s.start).slice(0,7);(months[k]=months[k]||{})[s.id]=s;queue(s.id,s)}
@@ -144,7 +146,7 @@ function form(s){
 }
 
 function logView(){
-  const today=all().filter(s=>dkey(s.start)==dkey(Date.now()));
+  const dk0=dkey(Date.now()),today=all().filter(s=>dkey(s.start)==dk0);
   let h=`<section><span class="m">Today</span><div class="big">${oz(today.reduce((a,s)=>a+s.ml,0))} oz</div>${today.length} sessions<div id="since" class="m"></div></section>`;
   if(editing)return h+form(editing);
   if(!live)return h+`<button class="p wide" data-a="start">Start pumping</button><button class="wide" data-a="add">Add a past session</button>`+predHTML(Date.now());
@@ -173,9 +175,17 @@ function paceHTML(){
     const cum=byDay[key].sort((a,b)=>a.start-b.start).slice(0,k).reduce((a,s)=>a+s.ml,0);rem.push(tot[key]-cum);tots.push(tot[key])}
   if(rem.length<5)return `<section><h2>Today’s pace</h2><small>Needs 5 days of history.</small></section>`;
   const q=(a,p)=>[...a].sort((x,y)=>x-y)[Math.round((a.length-1)*p)];
-  const mid=so+avg(rem),lo=so+q(rem,.25),hi=so+q(rem,.75),typ=avg(tots),diff=mid-typ,pct=diff/typ*100;
+  if(k>0&&q(rem,.75)===0&&new Date().getHours()>=22)return doneHTML(S,tot,so,k);
+  const mid=so+med(rem),lo=so+q(rem,.25),hi=so+q(rem,.75),typ=avg(tots),diff=mid-typ,pct=diff/typ*100;
   const msg=Math.abs(pct)<3?`<b>About on par</b> with your typical day (${oz(typ)} oz)`:`<b>${diff>0?"Ahead of":"Behind"}</b> your typical day by ${oz(Math.abs(diff))} oz (${oz(typ)} oz)`;
   return `<section><h2>Today’s pace</h2><div class="big">${oz(mid)} oz</div><div>Likely finish: ${oz(lo)} to ${oz(hi)} oz</div><div>${msg}</div><small>${oz(so)} oz so far in ${k} ${k==1?"pump":"pumps"}</small></section>`;
+}
+const MSG_E=["You showed up today. That’s what counts.", "Every ounce is time and care you gave someone else.", "Pumping is quiet, unglamorous work, and it matters.", "Whatever the number was, you did the work.", "Consistency is a superpower, and you have it.", "Rest well tonight. You earned it.", "Look how far you’ve come since May.", "Small steps, repeated every day, add up to something big.", "Most people never see this effort. Your baby gets the benefit of it every day.", "You’ve done this hundreds of times. That’s something to be proud of.", "One more day done. One more day of showing up.", "Being tired and doing it anyway is real strength.", "You don’t have to be perfect. You just keep going, and you do.", "Today’s effort is already in the bank.", "Be as kind to yourself as you are to your baby.", "The days feel long, but look at the pile of them behind you.", "Progress isn’t always a bigger number. Sometimes it’s just another day completed.", "You are doing a hard thing, and doing it well.", "Take a deep breath. You did enough today.", "Every pump was a choice you made for your baby, and you made them all.", "There’s no finish line to rush toward. Just the next pump.", "You’re building something, one session at a time.", "Good job today. Really.", "The routine is exhausting, and the routine is working.", "Your dedication is quietly extraordinary.", "Tonight, put your feet up. Tomorrow will come on its own.", "Strong people aren’t always loud. Sometimes they’re just pumping at 5am.", "However this journey looks, it’s yours, and you’re handling it.", "You’ve earned every bit of pride you feel right now.", "Hard days count just as much as easy ones.", "It adds up. It really does.", "A little each day is how big things get done.", "You’ve shown up for every one of those early mornings.", "One day at a time has gotten you this far.", "Your baby doesn’t know the numbers. They know you showed up.", "Every session is a small act of love.", "Nothing you did today was wasted.", "Give yourself credit. Plenty of people would have stopped by now.", "You’re closer to one year than you were yesterday.", "Sleep, snacks, water. In that order, if you can.", "You are the reason this works.", "Be proud, not just of the milk, but of the persistence.", "The good days and the hard days both belong in the story.", "You’re allowed to feel proud and tired at the same time.", "Another day in the books.", "The dishes can wait. You can rest now.", "Keep going at your own pace. It’s the right pace.", "Your effort today mattered, even if nobody said so.", "You’re doing better than you think.", "Look at this routine you built from nothing.", "Gentle reminder: you’re allowed to rest.", "You turned something hard into a habit. That takes grit.", "Every day you close out like this is a small win.", "The long game is made of days exactly like today.", "Doing it again tomorrow will feel easier because you did it today.", "Whatever tomorrow brings, today was good work.", "You keep choosing this, day after day.", "Proud of you. Good night.", "Showing up when it’s inconvenient is what makes you reliable.", "That’s a wrap on today. Well done.", "One year is built from days like this one.", "Your patience is your power.", "Count the effort, not just the ounces.", "Soak this in: you did that.", "You don’t have to earn rest. You can just take it.", "Steady wins. You are steady.", "Even on the slow days, you are moving forward.", "The hard part is showing up, and you did.", "You’re more resilient than you realize.", "Today was a good chapter in a long story.", "You are doing something that matters.", "Take the win.", "A quiet kind of heroism lives in small, repeated moments like these.", "May your sleep tonight be long and uninterrupted. (We can dream.)", "Your future self will be proud of this.", "You can be done for today. That’s allowed.", "Every drop was made by you.", "Pat yourself on the back, then go to bed.", "Habits like yours change days, and days change months.", "No one else could have done today exactly the way you did.", "Take a moment to notice what you’ve accomplished.", "You’re not just pumping. You’re giving your baby a little more of you.", "Stay the course. You’re doing great.", "You’re a lot tougher than you feel at 4am.", "Let today be enough. It is.", "You get to be proud of this.", "Each day you do this is a day you chose to do it.", "Keep your head up. You’re doing fine.", "A job well done, again.", "Today’s work is complete. Tomorrow can wait until tomorrow.", "Your commitment is worth celebrating.", "Give yourself a gold star. You’ve earned it.", "Slow and steady, one pump at a time.", "You’ve built a rhythm that works for you. That’s a real achievement.", "There’s strength in routine, and you have a great one.", "You made time for this again today. That’s love in action.", "Hold your head high. You showed up all day long.", "You’re one day further along than you were this morning.", "Sweet dreams, and thank you for all you do.", "You make the invisible work of care look easy."];
+const MSG_F=["Mature breast milk is about 87% water. The rest is a rich mix of fat, sugar, protein and living cells.", "Human milk oligosaccharides, sugars your baby can’t digest, are the third most abundant solid in your milk. They feed the good bacteria in your baby’s gut.", "More than 200 different human milk oligosaccharides have been identified, and the top 10 make up over 70% of the total.", "Milk made at night contains more melatonin than daytime milk, which may help your baby’s body learn day from night.", "Your milk changes across the day. Hormones like melatonin and cortisol rise and fall in it on a daily rhythm.", "When your baby is sick, the white blood cells in your milk can rise significantly as your body responds.", "Your milk is alive. It contains immune cells, and even stem cells.", "Breast milk isn’t sterile. It carries beneficial bacteria that help seed your baby’s gut.", "Antibodies your body makes against germs you’ve met pass into your milk and can help protect your baby from them.", "Lactoferrin, a protein in your milk, binds iron and helps keep harmful bacteria in check.", "Lysozyme, an enzyme in breast milk, can break down the walls of some bacteria.", "Milk fat rises as the breast empties, so the last milk of a session is usually creamier than the first.", "Milk can look bluish, yellowish or creamy white. All of these are normal.", "Flavors from your meals, like garlic and vanilla, make their way into your milk, and studies show babies notice.", "Letdown is triggered by oxytocin. Thinking of your baby or hearing a familiar cry can set it off.", "You can have more than one letdown in a single session. Milk can flow in waves.", "Prolactin, the main milk-making hormone, tends to peak overnight and in the early morning.", "Human milk has roughly 20 calories per ounce.", "Human milk tastes sweeter than cow’s milk because it contains more lactose.", "Lactose, the main sugar in your milk, also helps your baby absorb calcium.", "DHA, a fat found in breast milk, supports brain and eye development.", "Milk contains hormones that help regulate appetite and growth, such as leptin.", "Your milk adapts as your baby grows. Its makeup at six months isn’t the same as at one month.", "Colostrum holds roughly 146,000 cells per milliliter, and mature milk still carries tens of thousands.", "Per CDC guidance, frozen milk is best used within about 6 months and is still acceptable up to a year.", "Freezing preserves most of milk’s nutrition.", "Cream rises to the top of stored milk. A gentle swirl mixes it back in.", "If thawed milk smells soapy, it’s often due to an enzyme called lipase, and it’s usually harmless.", "Between roughly one and six months, babies’ daily intake stays fairly steady, around 25 to 30 oz.", "Cytokines in your milk are signaling molecules that help train your baby’s developing immune system.", "Secretory IgA, the main antibody in milk, coats the lining of your baby’s gut as a first line of defense.", "Research finds that milk keeps providing immune factors, fat and protein well into the second year.", "Human milk contains hundreds of different proteins.", "Scientists are studying tiny molecules called microRNAs in breast milk and how they may influence a baby’s development.", "It’s normal for one breast to make more milk than the other.", "Breast size doesn’t predict how much milk you can make. Storage capacity varies, but daily output can be the same.", "Skin-to-skin contact raises oxytocin in both of you.", "Many babies’ gut bacteria are dominated by bifidobacteria, thanks in part to the sugars in your milk.", "Each person’s milk has a slightly different sugar profile, influenced by genetics.", "The fat globules in milk are wrapped in a membrane being studied for its role in brain development.", "In lab studies, stem cells from breast milk have turned into several different cell types.", "Lactation is linked with a lower risk of certain conditions for the person making milk, including breast cancer and type 2 diabetes.", "Milk’s composition changes within a single feeding or pumping session, not just over months.", "The sugars in your milk can help block some germs from sticking to your baby’s gut.", "Your milk contains vitamins, minerals and healthy fats, and the mix shifts with your baby’s needs.", "In one study, skin-associated bacteria in milk rose at night, showing that even milk’s microbes follow a daily rhythm.", "One study found higher levels of an antioxidant enzyme in nighttime milk than in daytime milk.", "Warmth and relaxation can help letdown, because oxytocin responds to feeling calm and safe.", "Both a baby’s infection and a mother’s infection can trigger changes in the immune cells in milk.", "Oxytocin, the hormone behind letdown, is also known as the bonding hormone, and it’s released when you hold, cuddle and look at your baby."];
+const DAILY=(()=>{const o=[];let e=0,f=0;while(e<MSG_E.length||f<MSG_F.length){for(let j=0;j<2&&e<MSG_E.length;j++)o.push({f:0,t:MSG_E[e++]});if(f<MSG_F.length)o.push({f:1,t:MSG_F[f++]})}return o})();
+function doneHTML(S,tot,so,k){
+  const n=Math.round((new Date().setHours(12,0,0,0)-new Date(2026,11,19,12).getTime())/DAY),m=DAILY[((n%DAILY.length)+DAILY.length)%DAILY.length];
+  return `<section><h2>Today’s total</h2><div class="big">${oz(so)} oz</div><div style="margin-top:8px">${m.f?"<b>Did you know?</b> ":""}${m.t}</div><small>${k} ${k==1?"pump":"pumps"}</small></section>`;
 }
 function insights(){
   const S=all(),tot={};S.forEach(s=>tot[dkey(s.start)]=(tot[dkey(s.start)]||0)+s.ml);
@@ -224,7 +234,7 @@ function render(){
 }
 function tick(){const lt=$("#ldt");if(lt&&live){const o=live.lds.find(l=>l.e==null);if(o){const q=live.parts[o.p||0]||{s:0};lt.textContent=clock(Math.max(0,(Date.now()-live.start)/1000-q.s-o.s))}}
   const t=$("#timer");if(t&&live){const e=((live.end||Date.now())-live.start)/1000,q=(live.parts||[{s:0}]).at(-1);t.textContent=clock(e-(live.end?0:q.e??q.s))}
-  const n=$("#since"),last=Math.max(0,...all().map(s=>s.start).filter(x=>x<=Date.now()));if(n){const m=Math.floor((Date.now()-last)/MIN);n.textContent=last?`Last session started ${Math.floor(m/60)}h ${m%60}m ago, at ${time(last)}`:""}}
+  const n=$("#since");if(n){const nw=Date.now(),f=all().find(s=>s.start<=nw),last=f?f.start:0,m=Math.floor((Date.now()-last)/MIN);n.textContent=last?`Last session started ${Math.floor(m/60)}h ${m%60}m ago, at ${time(last)}`:""}}
 setInterval(tick,1000);
 
 document.onclick=e=>{

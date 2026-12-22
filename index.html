@@ -125,7 +125,7 @@ function predict(at){
     const lo=Math.floor(Math.min(...v)/W),hi=Math.floor(Math.max(...v)/W),bins=Array(hi-lo+1).fill(0);
     lists.forEach(L=>new Set(L.map(x=>Math.floor(x/W))).forEach(b=>bins[b-lo]++));
     const pct=bins.map(c=>Math.round(100*c/has));
-    return {has,n:sets.length,chance:Math.round(100*has/sets.length),lo,pct,peak:pct.indexOf(Math.max(...pct)),mid:med(v),a:q(v,.25),b:q(v,.75)}};
+    return {has,n:sets.length,chance:Math.round(100*has/sets.length),lo,pct,peak:pct.indexOf(Math.max(...pct)),tie:pct.filter(z=>z==Math.max(...pct)).length>1,vals:[...v].sort((a,b)=>a-b),mid:med(v),a:q(v,.25),b:q(v,.75)}};
   return {n:sets.length,W,k1:stat(sets.map(L=>L.slice(0,1))),k2:stat(sets.map(L=>L.slice(1,2))),k3:stat(sets.map(L=>L.slice(2,3)))};
 }
 function predHTML(at){
@@ -134,8 +134,8 @@ function predHTML(at){
   const block=(name,x)=>{
     if(!x.pct)return `<div style="margin:12px 0 4px"><b>${name}</b></div><div class="m">None logged yet in these ${x.n} sessions.</div>`;
     return `<div style="margin:12px 0 4px"><b>${name}</b> <span class="m">in ${x.chance}% of sessions${x.has<3?` (${x.has} of ${x.n})`:""}</span></div>
-<div>Most likely <b>${clock((x.lo+x.peak)*p.W)} to ${clock((x.lo+x.peak+1)*p.W)}</b></div>
-<div class="m">${x.has<3?`Only ${x.has} so far, at ${[...new Set([x.a,x.b].map(clock))].join(" and ")}.`:`Usually between ${clock(x.a)} and ${clock(x.b)}, middle around ${clock(x.mid)}.`}</div>
+<div>${x.tie?"No clear peak, it varies":`Most likely <b>${clock((x.lo+x.peak)*p.W)} to ${clock((x.lo+x.peak+1)*p.W)}</b>`}</div>
+<div class="m">${x.has<6?`Seen at ${x.vals.map(clock).join(", ")}.`:`Middle half of sessions: ${clock(x.a)} to ${clock(x.b)}. Typical: ${clock(x.mid)}.`}</div>
 <div style="margin:6px 0">${x.pct.map((v,i)=>`<div style="display:grid;grid-template-columns:96px 1fr 46px;align-items:center;gap:8px;padding:2px 0"><span class="m" style="white-space:nowrap">${clock((x.lo+i)*p.W)}–${clock((x.lo+i+1)*p.W)}</span><div style="height:10px;border-radius:5px;background:var(--line)"><div style="height:100%;width:${v}%;border-radius:5px;background:var(--main);opacity:${i==x.peak?1:.45}"></div></div><b style="text-align:right">${v}%</b></div>`).join("")}</div>`};
   return h+block("1st letdown",p.k1)+block("2nd letdown",p.k2)+block("3rd letdown",p.k3)+`<small>From ${p.n} sessions within 90 minutes of ${time(at)}, past 14 days. Times are into the session. Bars show where it lands, in 2-minute windows, among sessions that had it.</small></section>`;
 }
@@ -182,7 +182,7 @@ function paceHTML(){
   for(let i=1;i<=14;i++){const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-i);const key=dkey(d);if(tot[key]==null)continue;
     const cum=byDay[key].sort((a,b)=>a.start-b.start).slice(0,k).reduce((a,s)=>a+s.ml,0);rem.push(tot[key]-cum);tots.push(tot[key])}
   if(rem.length<5)return `<section><h2>Today’s pace</h2><small>Needs 5 days of history.</small></section>`;
-  const q=(a,p)=>[...a].sort((x,y)=>x-y)[Math.round((a.length-1)*p)];
+  const q=(a,p)=>{const z=[...a].sort((x,y)=>x-y),i=(z.length-1)*p,f=Math.floor(i);return z[f]+(z[Math.min(f+1,z.length-1)]-z[f])*(i-f)};
   if(k>0&&q(rem,.75)===0&&new Date().getHours()>=22)return doneHTML(S,tot,so,k);
   const mid=so+med(rem),lo=so+q(rem,.25),hi=so+q(rem,.75),typ=avg(tots),diff=mid-typ,pct=diff/typ*100;
   const msg=Math.abs(pct)<3?`<b>About on par</b> with your typical day (${oz(typ)} oz)`:`<b>${diff>0?"Ahead of":"Behind"}</b> your typical day by ${oz(Math.abs(diff))} oz (${oz(typ)} oz)`;

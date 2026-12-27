@@ -158,9 +158,9 @@ function logView(){
   let h=`<section><span class="m">Today</span><div class="big">${oz(today.reduce((a,s)=>a+s.ml,0))} oz</div>${today.length} sessions<div id="since" class="m"></div></section>`;
   if(editing)return h+form(editing);
   if(!live)return h+`<button class="p wide" data-a="start">Start pumping</button><button class="wide" data-a="add">Add a past session</button>`+predHTML(Date.now());
-  const parts=live.parts=live.parts||[{s:0,e:null}],n=parts.length,br=parts[n-1].e!=null,open=live.lds.some(l=>l.e==null&&!live.end);
+  const parts=live.parts=live.parts||[{s:0,e:null}],n=parts.length,br=parts[n-1].e!=null;
   h+=`<section><div class="big" id="timer"></div><span class="m">${!live.end&&br?"Break after part "+n:!live.end&&n>1?"Part "+n:""} Started ${time(live.start)}</span>`;
-  if(!live.end)h+=(br?`<button class="d wide" data-a="next">Start part ${n+1}</button>`:`<button class="d wide${open?" live":""}" data-a="ld">${open?`End letdown · <span id="ldt"></span>`:"Start letdown"}</button><button class="wide" data-a="break">Take a break (power pump)</button>`)+`<button class="p wide" data-a="stop">Finish session</button>`;
+  if(!live.end)h+=(br?`<button class="d wide" data-a="next">Start part ${n+1}</button>`:`<button class="d wide" data-a="ld">Letdown${live.lds.length?` · ${live.lds.length} logged`:""}</button><button class="wide" data-a="break">Take a break (power pump)</button>`)+`<button class="p wide" data-a="stop">Finish session</button>`;
   else h+=`<label>Volume (mL)<input id="ml" type="number" inputmode="decimal"></label><button class="p wide" data-a="done">Save session</button><button class="wide" data-a="resume">Keep pumping</button>`;
   h+=`${live.lds.length?`<p style="margin:12px 0 0">Letdowns: ${ldText(live.lds)}</p>`:""}${live.end?"":`<label>Started earlier than the timer shows? Add minutes<input id="ago" type="number" inputmode="numeric" min="1" placeholder="minutes"></label><button class="wide" data-a="ago">Move start earlier</button>`}<button class="wide" data-a="discard">${armed=="live"?"Tap again to discard":"Discard"}</button></section>`;
   return h+predHTML(live.start);
@@ -264,8 +264,8 @@ document.onclick=e=>{
     live=live||{start:Date.now(),lds:[],parts:[{s:0,e:null}]};const d=Math.round(m*60);live.start-=d*1000;
     (live.parts||[]).forEach((q,i)=>{if(i)q.s+=d;if(q.e!=null)q.e+=d});
     live.lds.forEach(l=>{if(!l.p){l.s+=d;if(l.e!=null)l.e+=d}})}
-  if(a=="ld"){const n=live.parts.length-1,t=el()-live.parts[n].s,o=live.lds.find(l=>l.e==null);o?o.e=t:live.lds.push({s:t,e:null,p:n})}
-  if(a=="break"){const q=live.parts.at(-1),o=live.lds.find(l=>l.e==null);if(o)o.e=el()-q.s;q.e=el()}
+  if(a=="ld"){const n=live.parts.length-1,t=el()-live.parts[n].s,z=live.lds.filter(l=>(l.p||0)==n).at(-1);if(!z||t-z.s>=10)live.lds.push({s:t,e:null,p:n})}
+  if(a=="break"){live.parts.at(-1).e=el()}
   if(a=="next")live.parts.push({s:el(),e:null});
   if(a=="stop")live.end=Date.now();
   if(a=="resume")delete live.end;

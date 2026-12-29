@@ -49,7 +49,7 @@ const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
 const med=a=>{const s=[...a].sort((x,y)=>x-y),h=s.length>>1;return s.length%2?s[h]:(s[h-1]+s[h])/2};
 
 const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
-let API=store("api")||"",pending=store("pending")||{},busy=false;
+let API=store("api")||"",pending=store("pending")||{},busy=false,stash=store("stash")||{},pstash=store("pstash")||{},sform=null;
 const say=t=>$("#status").textContent=t;
 async function api(body){
   const r=await (await fetch(API,{method:"POST",body:JSON.stringify(body)})).json();
@@ -59,19 +59,23 @@ async function api(body){
 function group(list){months={};list.forEach(s=>{const k=dkey(s.start).slice(0,7);(months[k]=months[k]||{})[s.id]=s})}
 let lastSnap="";
 async function sync(full=true){
-  if(!API){pending={};store("pending",pending);store("months",months);ready=true;say("");if(!editing&&document.activeElement.tagName!="INPUT")render();return}
+  if(!API){pending={};store("pending",pending);pstash={};store("pstash",pstash);store("months",months);ready=true;say("");if(!editing&&document.activeElement.tagName!="INPUT")render();return}
   if(busy)return;busy=true;let saved=false;
   try{
-    while(Object.keys(pending).length){
-      const ops={...pending};say("Saving…");await api({action:"save",ops});saved=true;
+    let sok=true;
+    while(Object.keys(pending).length||(sok&&Object.keys(pstash).length)){
+      const ops={...pending},sops=sok?{...pstash}:{};say("Saving…");const rr=await api({action:"save",ops,stash:sops});saved=true;
       for(const id in ops)if(pending[id]===ops[id])delete pending[id];
       store("pending",pending);
+      if(rr.stash){for(const id in sops)if(pstash[id]===sops[id])delete pstash[id];store("pstash",pstash)}else sok=false;
     }
     if(saved&&!full){say("");busy=false;return}
     const r=await api({action:"list"});
     const m=Object.fromEntries(r.sessions.map(s=>[s.id,s]));
     for(const id in pending)pending[id]?m[id]=pending[id]:delete m[id];
-    group(Object.values(m));const snap=JSON.stringify(months),first=!ready;ready=true;say("");
+    group(Object.values(m));
+    if(r.stash){const sm=Object.fromEntries(r.stash.map(e=>[e.id,e]));for(const id in pstash)pstash[id]?sm[id]=pstash[id]:delete sm[id];stash=sm;store("stash",stash)}
+    const snap=JSON.stringify(months)+JSON.stringify(stash),first=!ready;ready=true;say("");
     if(snap!==lastSnap||first){lastSnap=snap;store("months",months);if(!editing&&document.activeElement.tagName!="INPUT")render()}
   }catch(e){say("Can’t reach your sheet. Changes are kept on this phone and will retry.");busy=false;return}
   busy=false;if(Object.keys(pending).length)sync(false);
@@ -171,6 +175,36 @@ function historyView(){
   return (editing?form(editing):"")+""+(Object.entries(days).slice(0,14).map(([d,l])=>`<section><h2>${new Date(d+"T12:00").toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})}: ${oz(l.reduce((a,s)=>a+s.ml,0))} oz</h2>${l.map(s=>`<div class="row"><span class="grow">${time(s.start)}, <b>${s.ml} mL</b><br><small>${partText(s)}${s.lds.length?", letdowns "+ldText(s.lds):""}</small></span><span class="acts"><button data-a="edit" data-id="${s.id}">Edit</button><button data-a="del" data-id="${s.id}">${armed==s.id?"Sure?":"Delete"}</button></span></div>`).join("")}</section>`).join("")||"<section>No sessions yet. Start one on the Log tab. Moo!</section>");
 }
 
+
+function stashStats(){
+  const E=Object.values(stash).sort((a,b)=>a.t-b.t),now=Date.now(),bal=E.reduce((x,e)=>x+e.ml,0),outs=E.filter(e=>e.ml<0);
+  let rate=null;
+  if(outs.length){const ws=Math.max(now-14*DAY,outs[0].t),days=(now-ws)/DAY;
+    if(days>=3){const o=-E.filter(e=>e.t>=ws&&e.ml<0).reduce((x,e)=>x+e.ml,0),i=E.filter(e=>e.t>=ws&&e.ml>0).reduce((x,e)=>x+e.ml,0);rate={out:o/days,inn:i/days,net:(o-i)/days,days}}}
+  return {E,bal,rate,now,runout:rate&&rate.net>0&&bal>0?now+bal/rate.net*DAY:null};
+}
+const sdate=t=>new Date(t).toLocaleDateString([],{month:"short",day:"numeric"});
+function stashCharts(S){
+  const {E,bal,rate,runout,now}=S,O=v=>v/29.5735;if(!E.length)return"";
+  const W=340,H=150,L=30,R=10,T=8,B=22,m0=new Date();m0.setHours(0,0,0,0);
+  const first=new Date(Math.max(E[0].t,now-60*DAY));first.setHours(0,0,0,0);
+  const pts=[];for(let d=new Date(first);d.getTime()<=now;d.setDate(d.getDate()+1)){const end=Math.min(now,d.getTime()+DAY-1);pts.push([Math.min(end,now),O(E.filter(e=>e.t<=end).reduce((x,e)=>x+e.ml,0))])}
+  const cap=now+365*DAY,pe=rate&&rate.net>0&&bal>0?Math.min(runout,cap):null,pv=pe?Math.max(0,O(bal-rate.net*(pe-now)/DAY)):0;
+  const t0=first.getTime(),t1=Math.max(now,pe||now),ym=Math.max(1,...pts.map(p=>p[1]))*1.1,X=t=>L+(t-t0)/(t1-t0||1)*(W-L-R),Y=v=>T+(1-v/ym)*(H-T-B);
+  const path=pts.map((p,i)=>(i?"L":"M")+X(p[0]).toFixed(1)+" "+Y(p[1]).toFixed(1)).join("");
+  const lab=(t,a)=>`<text x="${X(t).toFixed(1)}" y="${H-6}" text-anchor="${a}" font-size="10" fill="var(--mute)">${sdate(t)}</text>`;
+  const c1=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="Freezer stash over time"><line x1="${L}" x2="${W-R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><text x="${L-4}" y="${Y(0)+3}" text-anchor="end" font-size="10" fill="var(--mute)">0</text><text x="${L-4}" y="${Y(ym/1.1)+3}" text-anchor="end" font-size="10" fill="var(--mute)">${Math.round(ym/1.1)}</text><path d="${path}" fill="none" stroke="var(--main)" stroke-width="2.25" stroke-linejoin="round"/>${pe?`<path d="M${X(now).toFixed(1)} ${Y(O(bal)).toFixed(1)}L${X(pe).toFixed(1)} ${Y(pv).toFixed(1)}" fill="none" stroke="var(--main)" stroke-width="2.25" stroke-dasharray="5 4" opacity=".6"/>`:""}${lab(t0,"start")}${pe?lab(now,"middle")+lab(pe,"end"):lab(now,"end")}</svg>`;
+  return `<h2 style="margin-top:18px">Stash level</h2>${c1}<small>Oz in the freezer. The dashed line is where it heads at your current burn rate.</small>`;
+}
+function stashView(){
+  const S=stashStats(),{E,bal,rate,runout,now}=S;
+  const form=sform?`<div style="margin:10px 0"><label>${sform=="out"?"Oz taken out":"Oz added"}<input id="sa" type="number" inputmode="decimal" step="0.1" min="0"></label><label>When<input id="st" type="datetime-local" value="${local(now)}"></label><button class="p wide" data-a="ssave">Save</button><button class="wide" data-a="sform" data-id="${sform}">Cancel</button></div>`:"";
+  const msg=!E.length?"Add what’s in the freezer now to get started.":rate==null?(E.some(e=>e.ml<0)?"Needs about 3 days since your first withdrawal to estimate your burn rate.":"Log a withdrawal when you use some, and I’ll estimate your burn rate."):rate.net<=0?"Adding at least as much as you’re using lately, so no run-out date.":`At about ${oz(rate.net)} oz a day, it runs out around <b>${sdate(runout)}</b> (${Math.round((runout-now)/DAY)} days).`;
+  const rl=rate?`<div class="m">Last ${Math.round(rate.days)} days: ${oz(rate.out)} oz/day out, ${oz(rate.inn)} oz/day in.</div>`:"";
+  const list=[...E].reverse().slice(0,20).map(e=>`<div class="row" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)"><span><b>${e.ml>0?"+":"−"}${oz(Math.abs(e.ml))} oz</b> <span class="m">${e.ml>0?"added":"taken out"} · ${sdate(e.t)} ${time(e.t)}</span></span><button data-a="sdel" data-id="${e.id}" style="margin:0;flex:0 0 auto">${armed==e.id?"Tap again":"Delete"}</button></div>`).join("");
+  const sync=API&&Object.keys(pstash).length?`<small>Saved on this phone. It will sync to your sheet once Code.gs is updated.</small>`:"";
+  return `<section><h2>Freezer stash</h2><div class="big">${oz(bal)} oz</div><div style="margin-top:6px">${msg}</div>${rl}<div style="display:flex;gap:8px;margin-top:10px"><button data-a="sform" data-id="add" class="${sform=="add"?"p":""}" style="flex:1;margin:0">Add milk</button><button data-a="sform" data-id="out" class="${sform=="out"?"p":""}" style="flex:1;margin:0">Take out</button></div>${form}${sync}${stashCharts(S)}</section>${E.length?`<section><h2>History</h2>${list}</section>`:""}`;
+}
 function adminView(){
   return `<section><h2>Import &amp; export</h2>${dl?`<button class="wide" data-a="csv">Download full history (CSV)</button>`:""}<label>Import history CSV<input type="file" accept=".csv" id="imp"></label><label>Import from Huckleberry<input type="file" accept=".csv" id="hub"></label></section><section><h2>Google Sheet sync</h2><small>${API?"Connected":"Not connected"}</small><label>Apps Script web app URL<input id="api" value="${API}" placeholder="https://script.google.com/macros/s/.../exec"></label><button class="wide" data-b="api">Save and sync</button>${API?`<button class="wide" data-b="unlink">Disconnect</button>`:""}</section>`;
 }
@@ -245,8 +279,8 @@ function insights(){
 function locked(){return ENC&&!API&&!store("local")}
 function render(){
   if(locked()){$("nav").innerHTML="";$("#view").innerHTML=`<section><h2>Unlock</h2><label>Password<input id="upw" type="password" autocomplete="current-password"></label><button class="p wide" data-b="unlock">Unlock and sync</button><button class="wide" data-b="skip">Use on this device only</button></section>`;return}
-  $("nav").innerHTML=["Log","Insights","History","Admin"].map(t=>`<button data-a="tab" data-id="${t}" aria-current="${t==tab}">${t}</button>`).join("");
-  $("#view").innerHTML=!ready?"":tab=="Log"?logView():tab=="History"?historyView():tab=="Admin"?adminView():insights();
+  $("nav").innerHTML=["Log","Insights","History","Stash","Admin"].map(t=>t=="Admin"?`<button data-a="tab" data-id="Admin" aria-label="Admin" aria-current="${t==tab}" style="flex:0 0 46px;font-weight:700">⋮</button>`:`<button data-a="tab" data-id="${t}" aria-current="${t==tab}">${t}</button>`).join("");
+  $("#view").innerHTML=!ready?"":tab=="Log"?logView():tab=="History"?historyView():tab=="Stash"?stashView():tab=="Admin"?adminView():insights();
   const c=$("#chart");if(c)c.scrollLeft=c.scrollWidth;
   tick();
 }
@@ -282,6 +316,9 @@ document.onclick=e=>{
     put({id:editing.id||"s"+Date.now(),start,end:start+(+$("#fd").value||0)*MIN,ml:+ml,lds:lds.sort((x,y)=>x.p-y.p||x.s-y.s),...(editing.parts?{parts:editing.parts}:{})},editing.id&&editing);
     editing=null;$("#status").textContent="";
   }
+  if(a=="sform")sform=sform==id?null:id;
+  if(a=="ssave"){const v=parseFloat($("#sa").value);if(!(v>0))return $("#sa").focus();const t=new Date($("#st").value).getTime()||Date.now(),e={id:"x"+Date.now(),t,ml:Math.round(v*29.5735)*(sform=="out"?-1:1)};stash[e.id]=e;pstash[e.id]=e;store("stash",stash);store("pstash",pstash);sform=null;sync(false)}
+  if(a=="sdel"){if(armed==id){delete stash[id];pstash[id]=null;store("stash",stash);store("pstash",pstash);armed=null;sync(false)}else armed=id}
   if(a=="del"){if(armed==id){put(null,s);armed=null}else armed=id}
   if(a=="csv")download({filename:"pump-log.csv",data:["date,time,minutes,ml,letdowns",...all().map(x=>`${dkey(x.start)},${time(x.start)},${Math.round((x.end-x.start)/MIN)},${x.ml},"${ldText(x.lds)}"`)].join("\n")}).catch(()=>{});
   keepLive();render();

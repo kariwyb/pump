@@ -179,8 +179,8 @@ function historyView(){
 function stashStats(){
   const E=Object.values(stash).sort((a,b)=>a.t-b.t),now=Date.now(),bal=E.reduce((x,e)=>x+e.ml,0),outs=E.filter(e=>e.ml<0);
   let rate=null;
-  if(outs.length){const ws=Math.max(now-14*DAY,outs[0].t),days=(now-ws)/DAY;
-    if(days>=3){const o=-E.filter(e=>e.t>=ws&&e.ml<0).reduce((x,e)=>x+e.ml,0),i=E.filter(e=>e.t>=ws&&e.ml>0).reduce((x,e)=>x+e.ml,0);rate={out:o/days,inn:i/days,net:(o-i)/days,days}}}
+  if(outs.length){const T=Math.min(28,(now-outs[0].t)/DAY);
+    if(T>=3){const H=21,w=e=>Math.pow(.5,(now-e.t)/DAY/H),den=H/Math.LN2*(1-Math.pow(.5,T/H)),win=E.filter(e=>e.t>=now-T*DAY),o=-win.filter(e=>e.ml<0).reduce((x,e)=>x+e.ml*w(e),0)/den,i=win.filter(e=>e.ml>0).reduce((x,e)=>x+e.ml*w(e),0)/den;rate={out:o,inn:i,net:o-i,days:T}}}
   return {E,bal,rate,now,runout:rate&&rate.net>0&&bal>0?now+bal/rate.net*DAY:null};
 }
 const sdate=t=>new Date(t).toLocaleDateString([],{month:"short",day:"numeric"});
